@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm *)",
+      "Bash(npx *)",
+      "Bash(node *)",
+      "Bash(mvn *)",
+      "Bash(python *)",
+      "Bash(curl *)",
+      "PowerShell(npm *)",
+      "PowerShell(npx *)",
+      "PowerShell(node *)",
+      "PowerShell(mvn *)",
+      "PowerShell(python *)",
+      "PowerShell(curl *)"
+    ]
+  }
+}
