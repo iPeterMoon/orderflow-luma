@@ -6,3 +6,11 @@ target/
 *.tfstate
 *.tfstate.*
 .terraform/
+
+# Frontend
+node_modules/
+dist/
+*.local
+
+# Screenshots del revisor
+.qa/
