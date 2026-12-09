@@ -1,0 +1,12 @@
+services:
+  orders-api:
+    build: .
+    image: orders-api:1.0.0
+    ports:
+      - "8080:8080"
+    environment:
+      APP_VERSION: k8s-local
+    labels:
+      kompose.service.type: nodeport
+      kompose.image-pull-policy: IfNotPresent
+      kompose.service.healthcheck.readiness.tcp_port: "8080"
