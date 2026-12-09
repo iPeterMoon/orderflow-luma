@@ -21,10 +21,16 @@ env:
   # Rama destino del PR (base_ref) o rama del push (ref_name) -> workspace de Terraform.
   WORKSPACE: ${{ (github.base_ref || github.ref_name) == 'main' && 'prod' || 'dev' }}
 
-# Nunca dos ejecuciones de Terraform a la vez sobre el mismo estado (uno por ambiente).
+# Grupos separados para que un plan de PR nunca reemplace un apply en cola:
+#   - push (apply): un grupo por ambiente, sin cancelar el que está corriendo.
+#   - pull_request (plan): un grupo por PR; un commit nuevo cancela el plan anterior del mismo PR.
+# Si un plan y un apply coinciden, el lock de S3 los ordena (ver -lock-timeout en Plan).
 concurrency:
-  group: terraform-${{ (github.base_ref || github.ref_name) == 'main' && 'prod' || 'dev' }}
-  cancel-in-progress: false
+  group: >-
+    terraform-${{ github.event_name == 'pull_request'
+    && format('plan-pr-{0}', github.event.pull_request.number)
+    || format('apply-{0}', github.ref_name == 'main' && 'prod' || 'dev') }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   terraform:
@@ -74,7 +80,7 @@ jobs:
 
       - name: Plan
         run: |
-          terraform plan -input=false -no-color -out=tfplan
+          terraform plan -input=false -no-color -lock-timeout=10m -out=tfplan
           {
             echo "### Terraform plan: \`$WORKSPACE\`"
             echo '```'
@@ -84,4 +90,4 @@ jobs:
 
       - name: Apply (solo al hacer merge a develop o main)
         if: github.event_name == 'push'
-        run: terraform apply -input=false tfplan
+        run: terraform apply -input=false -lock-timeout=10m tfplan
