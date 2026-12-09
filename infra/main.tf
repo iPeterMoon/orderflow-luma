@@ -29,7 +29,7 @@ provider "aws" {
 
 locals {
   nombre = "${var.prefijo}-${terraform.workspace}"
-  tags   = {
+  tags = {
     proyecto = "orderflow"
     servicio = "notifications-lambda"
     curso    = "devops-2026"
@@ -69,6 +69,5 @@ resource "aws_lambda_function" "notifications" {
 
   depends_on = [
     aws_iam_role_policy_attachment.logs,
-    aws_cloudwatch_log_group.notifications,
   ]
 }
