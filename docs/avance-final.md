@@ -217,6 +217,7 @@ Se compara el commit `da784cf` (salida de Kompose) contra `4610f6f` (corregido).
 | `livenessProbe` | No existía | `httpGet /actuator/health`, `initialDelaySeconds: 30` | Kubernetes reinicia el pod si la app se cuelga |
 | `imagePullPolicy` | `IfNotPresent` (con la etiqueta `kompose.image-pull-policy`) | Igual | La imagen `orders-api:1.0.0` es local y se carga a Minikube; no existe en ningún registro |
 | Service `type` | `NodePort` (con la etiqueta `kompose.service.type`) | Igual | Para llegar desde fuera con `minikube service` |
+| `env` y `envFrom` | Solo `APP_VERSION` | Más `NOTIFICATIONS_LAMBDA_FUNCTION_NAME`, `AWS_REGION` y las credenciales desde el Secret `orders-api-aws` (`optional: true`) | Para que `orders-api` invoque la Lambda (ver la sección 3.1). Kompose habría escrito las llaves en texto plano en el manifiesto |
 
 ### Cómo se levanta
 
@@ -268,6 +269,54 @@ Order[id=1001, customerId=c-1, total=250, status=CREATED]   [HTTP 201]
 
 $ curl -s localhost:18080/api/orders
 [{"id":1001,"customerId":"c-1","total":250,"status":"CREATED"}]
+```
+
+### 3.1 orders-api invoca notifications-lambda al crear una orden
+
+Cada `POST /api/orders` válido crea la orden y después invoca `notifications-lambda` con el evento que espera su handler: `{"orderId": "1001", "customerId": "c-1"}`.
+
+```text
+Cliente ──POST /api/orders──▶ orders-api (Minikube) ──lambda:InvokeFunction (Event)──▶ orderflow-notifications-dev
+         ◀── 201 Order[...] ──                                                          └─▶ logs en CloudWatch
+```
+
+**Decisiones:**
+
+| Decisión | Por qué |
+| --- | --- |
+| Invocación asíncrona (`InvocationType.EVENT`) | El `POST` no espera a la Lambda ni a su arranque en frío. AWS responde `202` en cuanto acepta el evento |
+| Si AWS falla, la orden se crea igual | Notificar es secundario. Una falla solo deja un `WARN` en el log y el `POST` sigue respondiendo `201`. El contrato de la API no cambia |
+| Notificación fuera del bloque `synchronized` | Llamar a AWS no frena las demás peticiones |
+| Sin `NOTIFICATIONS_LAMBDA_FUNCTION_NAME` no se notifica | Las pruebas y `mvn spring-boot:run` en local funcionan sin AWS |
+| Usuario IAM `orderflow-notifications-<workspace>-orders-api` creado con Terraform, con permiso solo para `lambda:InvokeFunction` sobre esta función | Mínimo privilegio. Minikube no tiene identidad de AWS como EKS, así que hace falta una access key |
+| La access key no se crea con Terraform | Así el secreto no queda en el estado de S3. Se genera en la consola de IAM y vive solo en el Secret de Kubernetes, nunca en el repositorio |
+
+**Código:** [`OrderNotifier`](../orders-api/src/main/java/mx/edu/orderflow/orders/OrderNotifier.java), [`LambdaOrderNotifier`](../orders-api/src/main/java/mx/edu/orderflow/orders/LambdaOrderNotifier.java), [`NotificationsConfig`](../orders-api/src/main/java/mx/edu/orderflow/orders/NotificationsConfig.java) e [`infra/orders-api.tf`](../infra/orders-api.tf).
+
+**Pruebas:** 8 pruebas nuevas, con 24 en total en verde (`mvn clean test`). Revisan que:
+- se invoque la Lambda en modo `EVENT`, con el nombre de función y el evento correctos;
+- una falla de AWS no rompa la creación de la orden;
+- una orden inválida no se notifique;
+- sin nombre de función, las notificaciones queden apagadas.
+
+**Cargar las credenciales en Minikube** (una vez, con la access key del usuario `orderflow-notifications-dev-orders-api`):
+
+```bash
+kubectl create secret generic orders-api-aws \
+  --from-literal=AWS_ACCESS_KEY_ID=<access key> \
+  --from-literal=AWS_SECRET_ACCESS_KEY=<secret key>
+kubectl rollout restart deploy/orders-api
+```
+
+**Sin credenciales** (11 de diciembre de 2026). La orden se crea y el log avisa que no pudo notificar:
+
+```text
+$ curl -s -X POST localhost:18080/api/orders -H "Content-Type: application/json" -d '{"customerId":"c-sin-credenciales","total":99}'
+Order[id=1001, customerId=c-sin-credenciales, total=99, status=CREATED]  [HTTP 201]
+
+$ kubectl logs <pod>
+INFO  NotificationsConfig   : Las órdenes nuevas se notifican a la Lambda orderflow-notifications-dev en us-east-2
+WARN  LambdaOrderNotifier   : No se pudo notificar la orden 1001 a orderflow-notifications-dev: Unable to load credentials from any of the providers in the chain ...
 ```
 
 ---

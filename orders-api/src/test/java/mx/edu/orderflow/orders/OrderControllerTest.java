@@ -19,7 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * de la variable de ruta.
  */
 @WebMvcTest(OrderController.class)
-@Import(OrderService.class)
+@Import({OrderService.class, NotificationsConfig.class})
 class OrderControllerTest {
 
     @Autowired
