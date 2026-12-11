@@ -20,6 +20,7 @@ permissions:
 env:
   # Rama destino del PR (base_ref) o rama del push (ref_name) -> workspace de Terraform.
   WORKSPACE: ${{ (github.base_ref || github.ref_name) == 'main' && 'prod' || 'dev' }}
+  TF_VAR_alarma_email: ${{ secrets.ALARMA_EMAIL }}
 
 # Grupos separados para que un plan de PR nunca reemplace un apply en cola:
 #   - push (apply): un grupo por ambiente, sin cancelar el que está corriendo.

@@ -33,3 +33,16 @@ variable "timeout" {
   default     = 10
 }
 
+
+variable "alarma_email" {
+  description = "Correo que recibe la alarma de errores"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "alarma_umbral_errores" {
+  description = "Errores por minuto a partir de los cuales se dispara la alarma"
+  type        = number
+  default     = 1
+}
