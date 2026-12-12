@@ -30,6 +30,17 @@ spec:
         - env:
             - name: APP_VERSION
               value: k8s-local
+            - name: NOTIFICATIONS_LAMBDA_FUNCTION_NAME
+              value: orderflow-notifications-dev
+            - name: AWS_REGION
+              value: us-east-2
+          # Credenciales del usuario IAM orderflow-notifications-dev-orders-api.
+          # El Secret se crea a mano y no se guarda en el repositorio. Es opcional:
+          # sin él, orders-api sigue creando órdenes y solo registra que no pudo notificar.
+          envFrom:
+            - secretRef:
+                name: orders-api-aws
+                optional: true
           image: orders-api:1.0.0
           imagePullPolicy: IfNotPresent
           name: orders-api

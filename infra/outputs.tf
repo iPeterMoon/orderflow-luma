@@ -21,3 +21,8 @@ output "sns_alarmas_arn" {
 output "log_group" {
   value = local.log_group_lambda
 }
+
+output "orders_api_user" {
+  description = "Usuario IAM con el que orders-api invoca la Lambda"
+  value       = aws_iam_user.orders_api.name
+}
