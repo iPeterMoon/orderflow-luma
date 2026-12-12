@@ -46,7 +46,7 @@ class LambdaOrderNotifierTest {
         // Act
         var payload = LambdaOrderNotifier.payload(order);
 
-        // Assert: el mismo formato que espera Handler: {"orderId": "...", "customerId": "..."}
+        // Assert: mismo evento que espera el Handler de notifications-lambda
         assertTrue(payload.contains("\"orderId\":\"1001\""));
         assertTrue(payload.contains("\"customerId\":\"c-1\""));
     }
