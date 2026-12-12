@@ -319,6 +319,44 @@ INFO  NotificationsConfig   : Las órdenes nuevas se notifican a la Lambda order
 WARN  LambdaOrderNotifier   : No se pudo notificar la orden 1001 a orderflow-notifications-dev: Unable to load credentials from any of the providers in the chain ...
 ```
 
+**El usuario IAM se creó con el pipeline** al mergear el [PR #19](https://github.com/iPeterMoon/orderflow-luma/pull/19). Es el run [48905032558](https://github.com/iPeterMoon/orderflow-luma/actions/runs/48905032558):
+
+```text
+Assuming role with OIDC
+Plan: 2 to add, 1 to change, 0 to destroy.
+aws_iam_user.orders_api: Creation complete after 0s [id=orderflow-notifications-dev-orders-api]
+aws_iam_user_policy.orders_api_invoke: Creation complete after 0s [id=orderflow-notifications-dev-orders-api:invocar-notifications-lambda]
+Apply complete! Resources: 2 added, 1 changed, 0 destroyed.
+```
+
+**De punta a punta, con credenciales** (12 de diciembre de 2026, horas en UTC). Se creó el Secret `orders-api-aws` con la access key del usuario y se reinició el deployment.
+
+1. Se crea la orden en `orders-api`, que corre en Minikube:
+
+```text
+$ curl -s -X POST localhost:18080/api/orders -H "Content-Type: application/json" -d '{"customerId":"c-demo","total":350}'
+Order[id=1001, customerId=c-demo, total=350, status=CREATED]  [HTTP 201]
+```
+
+2. `orders-api` invoca la Lambda y AWS acepta el evento (`202`):
+
+```text
+$ kubectl logs <pod>
+00:26:35  INFO  NotificationsConfig   : Las órdenes nuevas se notifican a la Lambda orderflow-notifications-dev en us-east-2
+00:26:50  INFO  LambdaOrderNotifier   : Notificación de la orden 1001 enviada a orderflow-notifications-dev (status 202)
+```
+
+3. La Lambda se ejecuta en el mismo segundo. Grupo de logs `/aws/lambda/orderflow-notifications-dev`:
+
+```text
+00:26:49  INIT_START Runtime Version: java:21.mainline.v136
+00:26:50  START RequestId: a7b49fae-12b6-4a0b-8133-3903881609a1 Version: $LATEST
+00:26:50  END RequestId: a7b49fae-12b6-4a0b-8133-3903881609a1
+00:26:50  REPORT RequestId: a7b49fae-12b6-4a0b-8133-3903881609a1  Duration: 16.86 ms  Billed Duration: 369 ms  Memory Size: 1024 MB  Max Memory Used: 102 MB  Init Duration: 351.76 ms
+```
+
+El `INIT_START` es un arranque en frío de 352 ms. Como la invocación es asíncrona, el `POST` no lo esperó.
+
 ---
 
 ## 4. Observabilidad
@@ -353,7 +391,7 @@ Sacado de los Pull Requests mergeados.
 | --- | --- | --- |
 | Pedro Luna | `iPeterMoon` | Orquestación en Minikube: `docker-compose.yml`, manifiestos con Kompose y correcciones (2 réplicas, readiness y liveness) (#12) |
 | Denise García | `DeniseGarc` | notifications-lambda con Terraform, estado en S3 y pipeline OIDC (#10) |
-| Juan Olivarría | `Juamp-i5` | Alarma de errores y consultas de Logs Insights en Terraform (#14), ajuste de memoria de la Lambda (#15), fix de `GET /api/orders/{id}` (#11) y frontend `orders-web` (#13) |
+| Juan Olivarría | `Juamp-i5` | Alarma de errores y consultas de Logs Insights en Terraform (#14), ajuste de memoria de la Lambda (#15), `orders-api` invoca la Lambda al crear una orden (#19), fix de `GET /api/orders/{id}` (#11) y frontend `orders-web` (#13) |
 | Norma Beltrán | `normabeltraan` | Evidencia de la alarma y de las consultas (#16), métricas DORA y mejora propuesta (#17) |
 
 ## Cómo se entregó
