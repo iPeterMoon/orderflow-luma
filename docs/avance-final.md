@@ -27,7 +27,7 @@ Las capturas de observabilidad ya existen y se enlazan desde [`observability/cap
 
 ### Estado en S3
 
-Consultado el 11 de diciembre de 2026 con la cuenta `720238108007`, región `us-east-2`:
+Consultado el 12 de diciembre de 2026 con la cuenta `720238108007`, región `us-east-2`:
 
 ```text
 Bucket:      tfstate-orderflow-720238108007
@@ -35,10 +35,11 @@ Versionado:  Enabled
 Cifrado:     SSE-S3 (AES256)
 
 Objetos:
-  env:/dev/orderflow/notifications.tfstate   17744 bytes   2026-12-11 03:21:38 UTC
+  env:/dev/orderflow/notifications.tfstate    19836 bytes   2026-12-12 00:21:31 UTC
+  env:/prod/orderflow/notifications.tfstate   19804 bytes   2026-12-12 02:30:57 UTC
 ```
 
-El estado de `dev` se escribió a las 03:21:38, con el apply del merge del PR #14 (ver la sección 2).
+Hay un estado por workspace en el mismo bucket. El de `dev` lo escribió el apply del merge del PR #19. El de `prod` lo escribió el apply de la release a `main` (PR #21, ver la sección 2).
 
 ### Formato, validación y outputs
 
@@ -125,6 +126,50 @@ Payload:         {"orderId":"123","customerId":"c-1","message":"Order 123 confir
 
 Captura de la consola: ![Invocación correcta en dev](../observability/capturas/01-lambda-ok.png)
 
+### En producción (`prod`)
+
+Terraform creó los mismos recursos con otro nombre al hacer la release a `main`. Consultado el 12 de diciembre de 2026 a las 03:08 UTC.
+
+```text
+FunctionName:  orderflow-notifications-prod
+State:         Active
+Runtime:       java21
+Handler:       mx.edu.orderflow.notifications.Handler::handleRequest
+MemorySize:    1024 MB
+Timeout:       10 s
+Role:          arn:aws:iam::720238108007:role/orderflow-notifications-prod-role
+LastModified:  2026-12-12T02:30:50Z   (apply del PR #21)
+Tags:          proyecto=orderflow, servicio=notifications-lambda, curso=devops-2026, ambiente=prod
+```
+
+Outputs del estado `env:/prod/orderflow/notifications.tfstate`:
+
+```text
+alarma_errores  = "orderflow-notifications-prod-errores"
+cuenta          = "720238108007"
+function_arn    = "arn:aws:lambda:us-east-2:720238108007:function:orderflow-notifications-prod"
+function_name   = "orderflow-notifications-prod"
+log_group       = "/aws/lambda/orderflow-notifications-prod"
+orders_api_user = "orderflow-notifications-prod-orders-api"
+sns_alarmas_arn = "arn:aws:sns:us-east-2:720238108007:orderflow-notifications-prod-alarmas"
+```
+
+Alarma `orderflow-notifications-prod-errores` en `OK`. Consultas guardadas `orderflow/prod/errores`, `duracion` e `invocaciones`.
+
+**Invocación en `prod`:**
+
+```bash
+aws lambda invoke --function-name orderflow-notifications-prod \
+  --cli-binary-format raw-in-base64-out \
+  --payload '{"orderId": "123", "customerId": "c-1"}' respuesta.json && cat respuesta.json
+```
+
+```text
+StatusCode:      200
+ExecutedVersion: $LATEST
+Payload:         {"orderId":"123","customerId":"c-1","message":"Order 123 confirmed"}
+```
+
 ---
 
 ## 2. Pipeline de infraestructura
@@ -167,9 +212,44 @@ Apply complete! Resources: 6 added, 1 changed, 0 destroyed.
 
 El PR #10 tiene la misma pareja: el plan en [48404374887](https://github.com/iPeterMoon/orderflow-luma/actions/runs/48404374887) y el apply en [48407281371](https://github.com/iPeterMoon/orderflow-luma/actions/runs/48407281371).
 
+### Release a `main`: plan y apply en `prod`
+
+El [PR #21](https://github.com/iPeterMoon/orderflow-luma/pull/21) (`develop → main`) lo abrió Pedro Luna y lo aprobó Norma Beltrán.
+
+**Plan en el PR:** run [48915632632](https://github.com/iPeterMoon/orderflow-luma/actions/runs/48915632632) (`pull_request`, en verde). Como `prod` no existía, se crea todo:
+
+```text
+Assuming role with OIDC
+Success! The configuration is valid.
+Plan: 11 to add, 0 to change, 0 to destroy.
+```
+
+**Apply después del merge:** run [48919523987](https://github.com/iPeterMoon/orderflow-luma/actions/runs/48919523987) (`push` a `main`, en verde):
+
+```text
+Assuming role with OIDC
+Switched to workspace "prod".
+Success! The configuration is valid.
+Plan: 11 to add, 0 to change, 0 to destroy.
+aws_iam_user.orders_api: Creation complete after 0s [id=orderflow-notifications-prod-orders-api]
+aws_iam_role.lambda: Creation complete after 0s [id=orderflow-notifications-prod-role]
+aws_sns_topic.alarmas: Creation complete after 0s [id=arn:aws:sns:us-east-2:720238108007:orderflow-notifications-prod-alarmas]
+aws_iam_role_policy_attachment.logs: Creation complete after 1s
+aws_sns_topic_subscription.correo[0]: Creation complete after 1s
+aws_lambda_function.notifications: Creation complete after 14s [id=orderflow-notifications-prod]
+aws_iam_user_policy.orders_api_invoke: Creation complete after 1s
+aws_cloudwatch_query_definition.errores: Creation complete after 1s
+aws_cloudwatch_query_definition.duracion: Creation complete after 1s
+aws_cloudwatch_query_definition.invocaciones: Creation complete after 1s
+aws_cloudwatch_metric_alarm.errores: Creation complete after 1s [id=orderflow-notifications-prod-errores]
+Apply complete! Resources: 11 added, 0 changed, 0 destroyed.
+```
+
+En el mismo `push` a `main` también pasaron CI ([48919523921](https://github.com/iPeterMoon/orderflow-luma/actions/runs/48919523921)) y Calidad con el quality gate de Sonar ([48919523951](https://github.com/iPeterMoon/orderflow-luma/actions/runs/48919523951)).
+
 ### Aprobado por otro integrante
 
-El [PR #12](https://github.com/iPeterMoon/orderflow-luma/pull/12) (Minikube) tiene la aprobación de Norma Beltrán.
+El [PR #12](https://github.com/iPeterMoon/orderflow-luma/pull/12) (Minikube) y la release [PR #21](https://github.com/iPeterMoon/orderflow-luma/pull/21) (`develop → main`) tienen la aprobación de Norma Beltrán.
 
 ### OIDC
 
@@ -389,14 +469,15 @@ Sacado de los Pull Requests mergeados.
 
 | Integrante | Usuario de GitHub | Aportes en este avance |
 | --- | --- | --- |
-| Pedro Luna | `iPeterMoon` | Orquestación en Minikube: `docker-compose.yml`, manifiestos con Kompose y correcciones (2 réplicas, readiness y liveness) (#12) |
+| Pedro Luna | `iPeterMoon` | Orquestación en Minikube: `docker-compose.yml`, manifiestos con Kompose y correcciones (2 réplicas, readiness y liveness) (#12) y release a `main` (#21) |
 | Denise García | `DeniseGarc` | notifications-lambda con Terraform, estado en S3 y pipeline OIDC (#10) |
-| Juan Olivarría | `Juamp-i5` | Alarma de errores y consultas de Logs Insights en Terraform (#14), ajuste de memoria de la Lambda (#15), `orders-api` invoca la Lambda al crear una orden (#19), fix de `GET /api/orders/{id}` (#11) y frontend `orders-web` (#13) |
-| Norma Beltrán | `normabeltraan` | Evidencia de la alarma y de las consultas (#16), métricas DORA y mejora propuesta (#17) |
+| Juan Olivarría | `Juamp-i5` | Alarma de errores y consultas de Logs Insights en Terraform (#14), ajuste de memoria de la Lambda (#15), `orders-api` invoca la Lambda al crear una orden (#19), fix de `GET /api/orders/{id}` (#11), frontend `orders-web` (#13) y este documento de evidencia (#18, #20 y el hotfix con la evidencia de `prod`) |
+| Norma Beltrán | `normabeltraan` | Evidencia de la alarma y de las consultas (#16), métricas DORA y mejora propuesta (#17), revisión y aprobación de la release a `main` (#21) |
 
 ## Cómo se entregó
 
-- Todo entra a `main` por Pull Request, y cada PR lo mergea un integrante distinto al autor.
+- Todo entra a `main` por Pull Request, y cada PR lo mergea un integrante distinto al autor. La release a `main` ([#21](https://github.com/iPeterMoon/orderflow-luma/pull/21)) la abrió Pedro Luna, y Norma Beltrán la aprobó y la mergeó.
+- La evidencia de `prod` y la actualización de DORA entraron con un hotfix desde `main`, porque solo existen después de la release.
 - Tag sobre `main` al corte:
   ```bash
   git switch main && git pull
